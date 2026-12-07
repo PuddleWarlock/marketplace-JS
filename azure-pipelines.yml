@@ -82,7 +82,8 @@ stages:
       inputs:
         sshEndpoint: '$(sshServiceConnection)'
         runOptions: 'inline'
+        failOnStdErr: false
         inline: |
           cd $(remoteDeployPath)
-          docker compose up -d --build
+          docker compose up -d --build 2>&1
           docker compose ps
