@@ -1,0 +1,88 @@
+trigger:
+- main
+
+pool:
+  name: Default
+  demands:
+  - Agent.Name -equals REVISION-PC
+
+variables:
+  sshServiceConnection: 'Server-SSH'
+  remoteDeployPath: '/opt/marketplace/backend'
+
+stages:
+- stage: Build
+  displayName: 'Build and Test'
+  jobs:
+  - job: Build
+    displayName: 'Install, Test and Package'
+    steps:
+    - script: npm ci
+      workingDirectory: '$(Build.SourcesDirectory)/backend'
+      displayName: 'Install backend dependencies'
+
+    - script: npm run test:ci
+      workingDirectory: '$(Build.SourcesDirectory)/backend'
+      displayName: 'Run node:test unit tests'
+
+    - task: PublishTestResults@2
+      displayName: 'Publish JUnit test results'
+      condition: always()
+      inputs:
+        testResultsFormat: 'JUnit'
+        testResultsFiles: 'backend/junit.xml'
+        testRunTitle: 'Marketplace Backend Unit Tests'
+
+    - task: CopyFiles@2
+      displayName: 'Stage backend files for deploy'
+      inputs:
+        SourceFolder: '$(Build.SourcesDirectory)/backend'
+        Contents: |
+          **
+          !node_modules/**
+          !logs/**
+          !.env
+          !junit.xml
+        TargetFolder: '$(Build.ArtifactStagingDirectory)/backend'
+
+    - task: PublishBuildArtifacts@1
+      displayName: 'Publish drop artifact'
+      inputs:
+        PathtoPublish: '$(Build.ArtifactStagingDirectory)'
+        ArtifactName: 'drop'
+
+- stage: Deploy
+  displayName: 'Deploy to Ubuntu 22 VPS'
+  dependsOn: Build
+  condition: succeeded()
+  jobs:
+  - job: Deploy
+    displayName: 'Deploy via SSH and Docker Compose'
+    steps:
+    - task: DownloadBuildArtifacts@0
+      displayName: 'Download drop artifact'
+      inputs:
+        buildType: 'current'
+        downloadType: 'single'
+        artifactName: 'drop'
+        downloadPath: '$(Pipeline.Workspace)'
+
+    - task: CopyFilesOverSSH@0
+      displayName: 'Copy backend files to VPS'
+      inputs:
+        sshEndpoint: '$(sshServiceConnection)'
+        sourceFolder: '$(Pipeline.Workspace)/drop/backend'
+        contents: '**'
+        targetFolder: '$(remoteDeployPath)'
+        cleanTargetFolder: false
+        overwrite: true
+
+    - task: SSH@0
+      displayName: 'Restart containers via Docker Compose'
+      inputs:
+        sshEndpoint: '$(sshServiceConnection)'
+        runOptions: 'inline'
+        inline: |
+          cd $(remoteDeployPath)
+          docker compose up -d --build
+          docker compose ps

@@ -133,4 +133,11 @@ dist
 remove.js
 Collect.js
 output.txt
+
+# AI Workspace
+.ai_workspace/
+
+# Test reports
+junit.xml
+test-results/
 marketplace.txt

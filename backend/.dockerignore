@@ -4,3 +4,6 @@
 logs/
 npm-debug.log
 .env
+tests
+junit.xml
+test-results
